@@ -5,5 +5,5 @@ scikit-learn
 torch
 torchvision
 pillow
-tqdm
 scipy
+statsmodels
