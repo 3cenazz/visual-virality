@@ -19,18 +19,18 @@ again right after being embedded, so the full dataset never has to fit on disk.
 
 Usage:
   pip install torch torchvision pillow pandas numpy tqdm
-  python 3_compute_embeddings.py --meta metadata.json --crops-dir crops/
+  python compute_embeddings.py --meta metadata.json --crops-dir crops/
 
   # straight from the shared dataset folder, skipping advertisements:
-  python 3_compute_embeddings.py \
+  python compute_embeddings.py \
       --dataset "~/Library/CloudStorage/OneDrive-epfl.ch/Dateien von Ecenaz Egri - dataset" \
       --exclude Advertisement
 
   # optional, CLIP instead of ResNet-18 (pip install transformers):
-  python 3_compute_embeddings.py --meta metadata.json --crops-dir crops/ --model clip
+  python compute_embeddings.py --meta metadata.json --crops-dir crops/ --model clip
 
   # keep only confident detections:
-  python 3_compute_embeddings.py --meta metadata.json --crops-dir crops/ --min-confidence 0.5
+  python compute_embeddings.py --meta metadata.json --crops-dir crops/ --min-confidence 0.5
 """
 
 import argparse
