@@ -105,6 +105,7 @@ def identify_repeated_images_pixel(
                 matched_pairs.append((i, j, float(score)))
 
     df["pixel_image_id"] = _stable_cluster_ids(uf, paths, "pix")
+    
     return df, pd.DataFrame(
         matched_pairs, columns=["row_i", "row_j", "pixel_similarity"]
     )
@@ -115,12 +116,12 @@ def identify_repeated_images_embeddings(
     embeddings,
     threshold=0.95,
     image_id_col="embedding_image_id",
-    candidate_neighbors=30,
+    candidate_neighbours=30,
 ):
     """
     Embedding cosine similarity fallback.
     Uses nearest-neighbour candidate generation, then thresholding.
-    candidate_neighbors controls how many possible matches are checked per image.
+    candidate_neighbours controls how many possible matches are checked per image.
     """
     if len(metadata) != len(embeddings):
         raise ValueError("metadata and embeddings must have equal row counts")
@@ -135,8 +136,8 @@ def identify_repeated_images_embeddings(
         df[image_id_col] = []
         return df, pd.DataFrame(columns=["row_i", "row_j", "cosine_similarity"])
 
-    k = min(max(2, candidate_neighbors + 1), n)
-    nn = NearestNeighbors(n_neighbors=k, metric="cosine", algorithm="brute")
+    k = min(max(2, candidate_neighbours + 1), n)
+    nn = NearestNeighbors(n_neighbours=k, metric="cosine", algorithm="brute")
     nn.fit(x)
     distances, indices = nn.kneighbors(x)
 

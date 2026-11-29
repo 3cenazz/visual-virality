@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from analysis.config import EMBEDDINGS_DIR, PROJECT_ROOT
-from analysis.running_dist import compute_running_dist, temporal_cv
+from analysis.config import EMBEDDINGS_DIR
+from analysis.running_dist import compute_running_dist
 
 bandwidths = [0.05, 0.1, 0.2, 0.3]
 

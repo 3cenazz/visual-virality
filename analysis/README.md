@@ -14,10 +14,10 @@ export VV_DATASET_DIR="$HOME/Library/CloudStorage/OneDrive-epfl.ch/Dateien von E
 Adjust the folder name to how it appears on your machine. Without this, the code looks for `../dataset` next to the repo.
 
 ## 2. Run full pipeline 
-Run the `run_analysis_pipeline.py` file to construct the running distribution, calculate surprisal and circulation for the embedded images.
+Run the `run_surprisal_pipeline.py` file to construct the running distribution and calculate surprisal for the embedded images. It is saved to `dataset/analysis`
 ```bash
-python -m analysis.run_analysis_pipeline
+python -m analysis.run_surprisal_pipeline
 ```
 
 ## Stored files
-- `running_dist.csv`: image metadata and computed dissimilairty and surprisal scores
+- `running_dist_*.csv`: image metadata and computed dissimilairty and surprisal scores

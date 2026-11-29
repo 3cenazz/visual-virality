@@ -1,9 +1,13 @@
+"""
+run in terminal with python -m analysis.run_temporal_cv
+"""
+
 from pathlib import Path
 import numpy as np
 import pandas as pd
 
 from analysis.config import EMBEDDINGS_DIR, PROJECT_ROOT
-from analysis.running_dist import compute_running_dist, temporal_cv
+from analysis.running_dist import temporal_cv
 
 
 def main():
