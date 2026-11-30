@@ -92,7 +92,12 @@ def load_model(name, device):
         m = CLIPModel.from_pretrained("openai/clip-vit-base-patch32").eval().to(device)
         proc = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
         tf = lambda img: proc(images=img, return_tensors="pt")["pixel_values"][0]
-        return tf, lambda x: m.get_image_features(pixel_values=x)
+        def encode(x):
+            out = m.get_image_features(pixel_values=x)
+            # transformers >= 5 returns a model output; the projected embedding is its pooler_output
+            return out if torch.is_tensor(out) else out.pooler_output
+
+        return tf, encode
 
     raise ValueError(f"unknown model {name}")
 
