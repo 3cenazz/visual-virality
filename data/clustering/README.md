@@ -4,6 +4,9 @@ This directory contains the scripts used to extract visual embeddings, perform
 unsupervised image clustering, refine selected clusters, and evaluate the
 resulting visual taxonomy for the Visual Virality project.
 
+The same baseline clustering with CLIP embeddings is described in
+[`README_clip.md`](README_clip.md).
+
 ## Directory Structure
 
 - `pipeline/`: Main embedding, clustering, subclustering, and taxonomy scripts.
