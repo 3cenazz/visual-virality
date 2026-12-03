@@ -5,9 +5,10 @@ ResNet-18 baseline described in [`README.md`](README.md) with CLIP embeddings
 instead, keeping every other setting the same, so the two runs can be compared
 directly.
 
-Only the baseline clustering was repeated. Subclustering and the 14-category
-taxonomy (steps 4 and 5 in `README.md`) are tied to the ResNet-18 cluster IDs
-and were not carried over.
+The ResNet-18 taxonomy (steps 4 and 5 in `README.md`) refines two mixed
+clusters by subclustering. The 22 CLIP clusters are already fine-grained, so
+the CLIP taxonomy goes the other way: related clusters are merged into 13
+visual categories under 5 primary categories (step 4 below).
 
 Generated embeddings, clustering labels, and evaluation outputs are stored
 separately under `data/dataset/` (the shared OneDrive dataset folder), not in
@@ -65,6 +66,48 @@ python3 clustering/pipeline/cluster_embeddings.py \
 The CLIP clustering produced 22 clusters and a noise group of 1,429 images
 (14.88%).
 
+### 4. Final Visual Taxonomy
+
+The 22 clusters were merged into 13 visual categories, to keep the taxonomy at
+a size comparable to the ResNet-18 one (14 categories).
+
+Simply raising `min_cluster_size` was tested first (HDBSCAN on the same UMAP
+space): with 200 it gives 12 clusters, but six small, visually coherent
+clusters (crosswords, Spanish comic strips, section headers, maps, column
+headers, children's drawings; 733 images in total) fall into noise. The larger
+clusters it forms are exact unions of the baseline clusters, so the baseline
+clusters were merged instead:
+
+- Merges HDBSCAN itself makes at `min_cluster_size` 200: 7+8, 11+12, 13+14, 18+19
+- Closest pair of cluster centroids in UMAP space: 15+17
+- Merges based on the contact sheets: 1+6 (comics), 16 joins the cartoons,
+  3+4+5 (recurring page furniture)
+
+| Primary category | Visual category | CLIP clusters | Images |
+|---|---|---|---|
+| Puzzles and Comics | Crossword and Word Puzzles | 0 | 124 |
+| | Comic Strips and Comic Pages | 1, 6 | 755 |
+| | Editorial, Gag and Children's Cartoons | 7, 8, 16 | 637 |
+| Portraits | Male Portraits | 2 | 990 |
+| | Female Portraits | 20 | 395 |
+| | Portrait-based Article Layouts | 9 | 334 |
+| Press Photographs | Group, Event and Sports Photographs | 11, 12 | 1,809 |
+| | Buildings, Scenes and Real Estate | 13, 14 | 729 |
+| | Women's Full-figure and Fashion Photographs | 21 | 317 |
+| Advertising | Department Store Fashion Ads | 10 | 623 |
+| | Isolated Products and Fashion Figures | 18, 19 | 389 |
+| | Household, Food and Cosmetics Ads | 15, 17 | 699 |
+| Layout Elements | Headers, Banners and Maps | 3, 4, 5 | 374 |
+| Original Noise | Unassigned - Original Noise | -1 | 1,429 |
+
+Because nothing is subclustered, no images become unassigned in this step:
+coverage stays at 85.12% (8,175 images), compared with 74.63% for the ResNet-18
+taxonomy.
+
+Script: `pipeline/create_final_taxonomy_clip.py` (replaces
+`create_final_taxonomy.py` and `add_primary_categories.py` for CLIP and writes
+the same columns)
+
 ## Evaluation
 
 Scripts:
@@ -74,6 +117,8 @@ Scripts:
   the CLIP run)
 - `evaluation/compare_resnet_clip.py`: internal and external metrics for both
   runs side by side, written to `resnet_vs_clip_metrics.csv`
+- `evaluation/evaluate_final_taxonomy_clip.py`: internal metrics for the 22
+  clusters and the 13-category taxonomy (same as `evaluate_final_taxonomy.py`)
 
 ### ResNet-18 vs. CLIP
 
@@ -104,6 +149,24 @@ As in the ResNet-18 evaluation, the internal metrics measure geometric
 separation in UMAP space and do not by themselves establish semantic
 coherence; they are complemented by visual inspection below. The comparison is
 also not adjusted for the different number of clusters.
+
+### Taxonomy Evaluation
+
+Internal metrics in the 10-dimensional UMAP space, on the 8,175 assigned images
+(silhouette on a sample of 5,000, as in the ResNet-18 evaluation):
+
+| | CLIP, 22 clusters | CLIP taxonomy, 13 categories | ResNet-18 taxonomy, 14 categories |
+|---|---|---|---|
+| Coverage | 85.12% | 85.12% | 74.63% |
+| Silhouette ↑ | 0.582 | 0.527 | 0.510 |
+| Davies–Bouldin ↓ | 0.518 | 0.716 | 0.587 |
+| Calinski–Harabasz ↑ | 19,404 | 15,988 | 17,670 |
+
+Merging costs some separation, as expected, since merged clusters are not
+compact in UMAP space. The 13-category CLIP taxonomy still has a slightly
+higher silhouette than the ResNet-18 taxonomy and covers about 1,000 more
+images. The ResNet-18 figures come from its own README and UMAP space, so this
+is an indication rather than a strict comparison.
 
 ## Visual Inspection
 
@@ -177,14 +240,21 @@ Observations:
 - `resnet_vs_clip_metrics.csv`
 - `cluster_descriptions.csv`
 - `contact_sheets_sample/`: one sheet per cluster plus `noise.jpg`
+- `final_visual_taxonomy.csv`: taxonomy per image (`original_cluster`,
+  `primary_visual_category`, `visual_category`, ...)
+- `taxonomy_coverage.csv`
+- `final_taxonomy_contact_sheets/`: every image of each visual category,
+  100 per sheet (88 sheets, 8,175 images, none missing), with
+  `contact_sheet_index.csv`
 
 ## Not Done
 
-- Subclustering and a CLIP taxonomy: the existing scripts are specific to the
-  ResNet-18 cluster IDs. Which CLIP clusters to refine still has to be decided.
+- Subclustering of CLIP clusters: not needed for a taxonomy of this size; the
+  largest category (group, event and sports photographs, 1,809 images) would
+  be the first candidate.
 - HDBSCAN parameter comparison (`experiments/compare_hdbscan.py`) and stability
   experiments for CLIP.
-- Full contact sheets (all images per cluster).
+- Full contact sheets per baseline cluster (only per taxonomy category).
 
 ## Running the Scripts
 
@@ -194,7 +264,16 @@ Run commands from the `data/` directory, as for the ResNet-18 scripts.
 python3 clustering/evaluation/evaluate_clustering_clip.py
 python3 clustering/evaluation/compare_resnet_clip.py
 python3 clustering/visualization/generate_sample_contact_sheets_clip.py
+python3 clustering/pipeline/create_final_taxonomy_clip.py
+python3 clustering/evaluation/evaluate_final_taxonomy_clip.py
+python3 clustering/visualization/generate_final_taxonomy_contact_sheets_clip.py
 ```
+
+`generate_final_taxonomy_contact_sheets_clip.py` differs from the ResNet-18
+version in one respect: it loads the 100 images of a sheet in parallel and, on
+macOS, makes OneDrive files cloud-only again after each sheet. Loading the
+images one by one from OneDrive would take several hours, and keeping all of
+them downloaded needs about 11 GB of disk space.
 
 Required packages: `torch`, `torchvision`, `transformers`, `umap-learn`,
 `hdbscan`, `scikit-learn`, `pandas`, `numpy`, `pillow`.
