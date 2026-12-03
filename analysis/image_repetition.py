@@ -17,6 +17,7 @@ import pandas as pd
 from PIL import Image, ImageOps
 from sklearn.preprocessing import normalize
 from sklearn.neighbors import NearestNeighbors
+from tqdm.auto import tqdm
 
 
 def _load_standardized_pixels(path, size=(224, 224)):
@@ -89,7 +90,11 @@ def identify_repeated_images_pixel(
     paths = df[image_path_col].astype(str).tolist()
 
     pixels = []
-    for path in paths:
+    for path in tqdm(
+        paths,
+        desc="Loading images for pixel matching",
+        unit="image"
+    ):
         if not Path(path).is_file():
             raise FileNotFoundError(path)
         pixels.append(_load_standardized_pixels(path, size).astype(np.int16))
@@ -97,14 +102,21 @@ def identify_repeated_images_pixel(
     uf = _UnionFind(len(df))
     matched_pairs = []
 
-    for i in range(len(df)):
-        for j in range(i + 1, len(df)):
-            score = 1.0 - np.mean(np.abs(pixels[i] - pixels[j])) / 255.0
-            if score >= threshold:
-                uf.union(i, j)
-                matched_pairs.append((i, j, float(score)))
+    total_comparisons = len(df) * (len(df) - 1) // 2
+    with tqdm(
+        total=total_comparisons, 
+        desc="Comparing pixel similarity",
+        unit="pair") as pbar:
+        for i in range(len(df)):
+            for j in range(i + 1, len(df)):
+                score = 1.0 - np.mean(np.abs(pixels[i] - pixels[j])) / 255.0
+                if score >= threshold:
+                    uf.union(i, j)
+                    matched_pairs.append((i, j, float(score)))
+                pbar.update(1)
 
     df["pixel_image_id"] = _stable_cluster_ids(uf, paths, "pix")
+    df = df.drop(columns=["image_path"], errors="ignore")
     
     return df, pd.DataFrame(
         matched_pairs, columns=["row_i", "row_j", "pixel_similarity"]
@@ -137,13 +149,17 @@ def identify_repeated_images_embeddings(
         return df, pd.DataFrame(columns=["row_i", "row_j", "cosine_similarity"])
 
     k = min(max(2, candidate_neighbours + 1), n)
-    nn = NearestNeighbors(n_neighbours=k, metric="cosine", algorithm="brute")
+    nn = NearestNeighbors(n_neighbors=k, metric="cosine", algorithm="brute")
     nn.fit(x)
     distances, indices = nn.kneighbors(x)
 
     uf = _UnionFind(n)
     matched_pairs = set()
-    for i in range(n):
+    
+    for i in tqdm(
+        range(n),
+        desc="Comparing embedding similarity",
+        unit="image"):
         for distance, j in zip(distances[i], indices[i]):
             j = int(j)
             if i == j:
@@ -161,6 +177,8 @@ def identify_repeated_images_embeddings(
         else [str(i) for i in range(n)]
     )
     df[image_id_col] = _stable_cluster_ids(uf, paths, "emb")
+    df = df.drop(columns=["image_path"], errors="ignore")
+
     pairs = []
     for i, j in sorted(matched_pairs):
         pairs.append((i, j, float(np.dot(x[i], x[j]))))

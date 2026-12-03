@@ -56,9 +56,9 @@ def kde_surprisal(distance, bw):
 def compute_running_dist(
     embeddings,
     metadata,
-    window_days=30,
+    window_days=(3, 7, 30),
     k_neighbours=10,
-    min_history=10,
+    min_history=5,
     softmax_temp=0.1,
     kde_bandwidth=0.05,
     group_by=None,
@@ -71,10 +71,12 @@ def compute_running_dist(
         raise ValueError("kde_bandwidth must be > 0.")
     if k_neighbours < 1:
         raise ValueError("k_neighbours must be >= 1.")
-    if window_days <= 0:
-        raise ValueError("window_days must be > 0.")
     if min_history < 1:
         raise ValueError("min_history must be >= 1.")
+    if isinstance(window_days, (int, float)):
+        window_days = (int(window_days),)
+    else:
+        window_days = tuple(window_days)
     if group_by is not None and group_by not in metadata.columns:
         raise ValueError(f"Invalid grouping column: {group_by}")
 
@@ -84,24 +86,27 @@ def compute_running_dist(
     # L2-normalized embeddings (so we can use dot product for cosine similarity)
     emb = normalize(np.asarray(embeddings, dtype=float))
     n_rows = len(df)
-
-    columns = [
-        "cosine_full_mean",
-        f"cosine_knn{k_neighbours}_mean",
-        "cosine_knn1",
-        "softmax_full",
-        f"softmax_knn{k_neighbours}",
-        "kde_full",
-        f"kde_knn{k_neighbours}",
-        "kde_knn1",
-        "history_count",
-    ]
-    results = {col: np.full(n_rows, np.nan, dtype=float) for col in columns}
-
     dates = df["publication_date"]
+    results = {}
+
+    for w in window_days:
+        wd = f"{w}d"
+        columns = [
+            f"cosine_full_mean_{wd}",
+            f"cosine_knn{k_neighbours}_mean_{wd}",
+            f"cosine_knn1_{wd}",
+            f"softmax_full_{wd}",
+            f"softmax_knn{k_neighbours}_{wd}",
+            f"kde_full_{wd}",
+            f"kde_knn{k_neighbours}_{wd}",
+            f"kde_knn1_{wd}",
+            f"history_count_{wd}",
+        ]
+        for col in columns:
+            results[col] = np.full(n_rows, np.nan, dtype=float)
 
     if group_by is None:
-        group_values = [None] * n_rows
+        group_values = None
     else:
         group_values = df[group_by].tolist()
 
@@ -109,54 +114,48 @@ def compute_running_dist(
 
     for idx in order:
         image_date = dates.iloc[idx]
-        group_value = group_values[idx]
-
         if pd.isna(image_date):
             continue
-
-        start_date = image_date - pd.Timedelta(days=window_days)
-
-        history_mask = (dates >= start_date) & (dates < image_date)
-
-        if group_by is not None:
-            if pd.isna(group_value):
-                continue
-            history_mask &= df[group_by].eq(group_value)
-
-        history_idx = np.flatnonzero(history_mask.to_numpy())
-
-        history_count = len(history_idx)
-        results["history_count"][idx] = history_count
-
-        if history_count < min_history:
-            continue
-
         query = emb[idx]
-        hist = emb[history_idx]
 
-        # Cosine similarity and distance (1 - similarity)
-        similarities = np.clip(hist @ query, -1.0, 1.0) # dot product of L2-norm embeddings for cosine similarity
-        distances = np.clip(1.0 - similarities, 0.0, 2.0)
+        for window in window_days:
+            wd = f"{window}d"
+            start_date = image_date - pd.Timedelta(days=window)
+            history_mask = (dates >= start_date) & (dates < image_date)
 
-        # Full history image set
-        results["cosine_full_mean"][idx] = float(np.mean(distances))
+            if group_by is not None:
+                group_value=group_values[idx]
+                if pd.isna(group_value):
+                    continue
+                history_mask &= df[group_by].eq(group_value)
+            history_idx = np.flatnonzero(history_mask.to_numpy())
+            history_count = len(history_idx)
+            results[f"history_count_{wd}"][idx] = history_count
+            if history_count < min_history:
+                continue
+            hist = emb[history_idx]
 
-        # KNN image set
-        k = min(k_neighbours, history_count)
-        nearest_idx = np.argpartition(distances, k - 1)[:k] # using this for performance, instead of argsort directly
-        nearest_idx = nearest_idx[np.argsort(distances[nearest_idx])]
-        knn_distances = distances[nearest_idx]
-        knn_similarities = similarities[nearest_idx]
+            # Cosine similarity and distance (1 - similarity)
+            similarities = np.clip(hist @ query, -1.0, 1.0) # dot product of L2-norm embeddings for cosine similarity
+            distances = np.clip(1.0 - similarities, 0.0, 2.0)
 
-        results[f"cosine_knn{k_neighbours}_mean"][idx] = float(np.mean(knn_distances))
-        results["cosine_knn1"][idx] = float(knn_distances[0])
+            # KNN image set
+            k = min(k_neighbours, history_count)
+            nearest_idx = np.argpartition(distances, k - 1)[:k] # using this for performance, instead of argsort directly
+            nearest_idx = nearest_idx[np.argsort(distances[nearest_idx])]
+            knn_distances = distances[nearest_idx]
+            knn_similarities = similarities[nearest_idx]
+            
+            results[f"cosine_full_mean_{wd}"][idx] = float(np.mean(distances))
+            results[f"cosine_knn{k_neighbours}_mean_{wd}"][idx] = float(np.mean(knn_distances))
+            results[f"cosine_knn1_{wd}"][idx] = float(knn_distances[0])
 
-        results["softmax_full"][idx] = softmax_entropy(similarities, softmax_temp)
-        results[f"softmax_knn{k_neighbours}"][idx] = softmax_entropy(knn_similarities, softmax_temp)
+            results[f"softmax_full_{wd}"][idx] = softmax_entropy(similarities, softmax_temp)
+            results[f"softmax_knn{k_neighbours}_{wd}"][idx] = softmax_entropy(knn_similarities, softmax_temp)
 
-        results["kde_full"][idx] = kde_surprisal(distances, kde_bandwidth)
-        results[f"kde_knn{k_neighbours}"][idx] = kde_surprisal(knn_distances, kde_bandwidth)
-        results["kde_knn1"][idx] = kde_surprisal(knn_distances[:1], kde_bandwidth)
+            results[f"kde_full_{wd}"][idx] = kde_surprisal(distances, kde_bandwidth)
+            results[f"kde_knn{k_neighbours}_{wd}"][idx] = kde_surprisal(knn_distances, kde_bandwidth)
+            results[f"kde_knn1_{wd}"][idx] = kde_surprisal(knn_distances[:1], kde_bandwidth)
 
     out = df.copy()
     for col, values in results.items():
@@ -176,7 +175,7 @@ def temporal_cv(
     metadata,
     k_values=(1, 5, 10, 20, 50),
     window_values=(1, 3, 7, 14, 30, 60, 90),
-    min_history=10,
+    min_history=5,
     kde_bandwidth=0.05,
     n_folds=5,
     group_by=None

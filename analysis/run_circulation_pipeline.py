@@ -31,19 +31,42 @@ python -m analysis.run_circulation_pipeline \
 Example one full pipeline
 --------
 - Date range: 1956-01-01 to 1956-02-31
-- Category: illustration_photograph
+- Category: Unassigned - Original Noise
 - Image repetition: pixel
 - Circulation: issue
-- Calculate correlation & regression using kde_full and softmax_full
+- Calculate correlation & regression using kde_knn10 and softmax_knn10
 
 python -m analysis.run_circulation_pipeline \
     --rep pixel \
-    --category illustration_photograph \
+    --category "Unassigned - Original Noise" \
     --circ issue \
     --start-date 1956-01-01 \
     --end-date 1956-03-31 \
     --circreg \
     --surprisal-level category
+    --surprisal-cols kde_knn10_7d kde_knn10_30d softmax_knn10_7d softmax_knn10_30d
+
+python -m analysis.run_circulation_pipeline \
+    --rep pixel \
+    --circ issue \
+    --circreg \
+    --surprisal-level category \
+
+CLIP Visual Categories:
+1. Crossword and Word Puzzles
+2. Comic Strips and Comic Pages
+3. Editorial, Gag and Children's Cartoons
+4. Male Portraits
+5. Female Portraits
+6. Portrait-based Article Layouts
+7. Group, Event and Sports Photographs
+8. Buildings, Scenes and Real Estate
+9. Women's Full-figure and Fashion Photographs
+10. Department Store Fashion Ads
+11. Isolated Products and Fashion Figures
+12. Household, Food and Cosmetics Ads
+13. Headers, Banners and Maps
+14. Unassigned - Original Noise
 """
 
 
@@ -55,24 +78,77 @@ import pandas as pd
 from tqdm.auto import tqdm
 import re
 
-from analysis.config import DATASET_DIR, EMBEDDINGS_DIR, CROPS_DIR, METADATA_DIR
+from analysis.config import (
+    DATASET_DIR,
+    CROPS_DIR,
+    METADATA_DIR,
+    EMBEDDINGS_CLIP_DIR,
+    CLUSTER_CLIP_DIR
+)
 from analysis.image_repetition import identify_repeated_images_pixel, identify_repeated_images_embeddings
 from analysis.circulation import compute_issue_circulation, compute_publisher_circulation, compute_temporal_circulation
 from analysis.circulation_reg import correlation_and_regression
 
 # Paths =================================================
 
-EMBEDDINGS_PATH = EMBEDDINGS_DIR / "embeddings_resnet18.npy"
-EMBEDDINGS_META_PATH = EMBEDDINGS_DIR / "embeddings_resnet18_meta.csv"
+# set to CLIP for now
+EMBEDDINGS_PATH = EMBEDDINGS_CLIP_DIR / "embeddings_clip.npy"
+EMBEDDINGS_META_PATH = EMBEDDINGS_CLIP_DIR / "embeddings_clip_meta.csv"
+
+TAXONOMY_PATH = CLUSTER_CLIP_DIR / "final_visual_taxonomy.csv"
 
 SURPRISAL_PATH_BASE = DATASET_DIR / "surprisal"
 SURPRISAL_PATHS = {
-    "all": SURPRISAL_PATH_BASE / "running_dist_all.csv",
-    "category": SURPRISAL_PATH_BASE / "running_dist_category.csv",
-    "publisher": SURPRISAL_PATH_BASE / "running_dist_publisher.csv",
+    "all": SURPRISAL_PATH_BASE / "running_dist_all_clip.csv",
+    "category": SURPRISAL_PATH_BASE / "running_dist_category_clip.csv",
+    "publisher": SURPRISAL_PATH_BASE / "running_dist_publisher_clip.csv",
 }
 
 OUTPUT_DIR = DATASET_DIR / "circulation"
+
+def attach_visual_taxonomy(df):
+    """
+    Attach final visual taxonomy labels using crop_filename.
+    """
+    if "crop_filename" not in df.columns:
+        raise ValueError("Cannot attach visual taxonomy: crop_filename is missing.")
+    taxonomy = pd.read_csv(TAXONOMY_PATH)
+
+    if taxonomy["crop_filename"].duplicated().any():
+        raise ValueError("Duplicate crop_filename values in visual taxonomy.")
+    taxonomy = taxonomy.set_index("crop_filename")
+
+    out = df.copy()
+
+    # Check unmatched ----------------------------------------
+    # df_names = set(out["crop_filename"].dropna().astype(str))
+    # taxonomy_names = set(taxonomy.index.dropna().astype(str))
+
+    # print("\n--- Visual taxonomy matching diagnostics ---")
+    # print(f"Input records: {len(out):,}")
+    # print(f"Unique input filenames: {len(df_names):,}")
+    # print(f"Unique taxonomy filenames: {len(taxonomy_names):,}")
+    # print(f"Matching filenames: {len(df_names & taxonomy_names):,}")
+    # print(f"Input-only filenames: {len(df_names - taxonomy_names):,}")
+    # print(f"Taxonomy-only filenames: {len(taxonomy_names - df_names):,}")
+
+    # print("\nExamples of unmatched input filenames:")
+    # print(list(df_names - taxonomy_names)[:20])
+    # --------------------------------------------------------
+
+    # use taxonomy file as reference for categories
+    out = out.drop(columns=["visual_category"], errors="ignore")
+    out["visual_category"] = out["crop_filename"].map(taxonomy["visual_category"])
+
+    unmatched = out["visual_category"].isna().sum()
+
+    if unmatched: # will be 5307 - can ignore, these are advertisements
+        print(
+            f"Warning: {unmatched:,} images have no matching "
+            "visual taxonomy record."
+        )
+
+    return out
 
 # Load metadata =================================================
 def load_page_metadata(start_date=None, end_date=None):
@@ -138,6 +214,8 @@ def load_page_metadata(start_date=None, end_date=None):
         subset=["publication_date"]
     ).reset_index(drop=True)
 
+    df = attach_visual_taxonomy(df)
+
     print(f"Loaded {len(df):,} image records.")
 
     return df
@@ -198,6 +276,8 @@ def load_embeddings(start_date=None, end_date=None):
             lambda p: str(CROPS_DIR / p)
         )
 
+    metadata = attach_visual_taxonomy(metadata)
+
     print(
         f"Loaded {len(selected_embeddings):,} embeddings "
         f"with shape {selected_embeddings.shape}."
@@ -206,7 +286,7 @@ def load_embeddings(start_date=None, end_date=None):
     return selected_embeddings, metadata
 
 # Filtering =================================================
-CATEGORY = {
+SOURCE_CATEGORY = {
     "advertisement": "Advertisement",
     "comics_cartoon": "Comics/Cartoon",
     "editorial_cartoon": "Editorial Cartoon",
@@ -234,13 +314,9 @@ def filter_metadata(
     out = df.copy()
 
     if category:
-        category_value = CATEGORY.get(
-            category.lower(),
-            category,
-        )
         out = out[
-            out["category"].astype(str).str.casefold()
-            == category_value.casefold()
+            out["visual_category"].astype(str).str.casefold()
+            == category.casefold()
         ]
 
     if publisher:
@@ -564,7 +640,14 @@ def build_parser():
     parser.add_argument(
         "--surprisal-cols",
         nargs="+",
-        default=["kde_full", "softmax_full"],
+        default=[
+            "kde_full_3d",
+            "kde_full_7d",
+            "kde_full_30d",
+            "softmax_full_3d",
+            "softmax_full_7d",
+            "softmax_full_30d",
+            ],
     )
     parser.add_argument(
         "--control-cols",
