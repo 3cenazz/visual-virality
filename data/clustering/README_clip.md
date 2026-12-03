@@ -247,7 +247,8 @@ Observations:
 - `taxonomy_coverage.csv`
 - `final_taxonomy_contact_sheets/`: every image of each visual category,
   100 per sheet (88 sheets, 8,175 images, none missing), with
-  `contact_sheet_index.csv`
+  `contact_sheet_index.csv`; plus 15 sheets with all 1,429 unassigned images
+  (`unassigned_original_noise_*.jpg`, `contact_sheet_index_unassigned.csv`)
 
 ## Not Done
 
@@ -269,6 +270,7 @@ python3 clustering/visualization/generate_sample_contact_sheets_clip.py
 python3 clustering/pipeline/create_final_taxonomy_clip.py
 python3 clustering/evaluation/evaluate_final_taxonomy_clip.py
 python3 clustering/visualization/generate_final_taxonomy_contact_sheets_clip.py
+python3 clustering/visualization/generate_final_taxonomy_contact_sheets_clip.py --unassigned
 ```
 
 `generate_final_taxonomy_contact_sheets_clip.py` differs from the ResNet-18

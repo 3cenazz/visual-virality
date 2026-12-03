@@ -4,6 +4,7 @@ import csv
 import re
 import math
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -115,6 +116,18 @@ def load_font(size):
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Generate contact sheets for the CLIP visual taxonomy."
+    )
+    parser.add_argument(
+        "--unassigned",
+        action="store_true",
+        help="Only render the unassigned (noise) images instead of the taxonomy "
+             "categories. Index files get the suffix _unassigned.",
+    )
+    args = parser.parse_args()
+    suffix = "_unassigned" if args.unassigned else ""
+
     if not TAXONOMY_CSV.exists():
         raise FileNotFoundError(f"Taxonomy CSV not found: {TAXONOMY_CSV}")
 
@@ -149,7 +162,7 @@ def main():
             if not crop_filename or not category:
                 continue
 
-            if category.startswith(UNASSIGNED_PREFIX):
+            if category.startswith(UNASSIGNED_PREFIX) != args.unassigned:
                 unassigned_count += 1
                 continue
 
@@ -170,7 +183,7 @@ def main():
     print("=" * 65)
     print(f"Categories: {len(categories)}")
     print(f"Assigned images: {total_assigned}")
-    print(f"Unassigned images excluded: {unassigned_count}")
+    print(f"Images excluded: {unassigned_count}")
     print(f"Output: {OUTPUT_DIR}")
     print("=" * 65)
 
@@ -303,7 +316,7 @@ def main():
     pool.shutdown()
 
     # Save an index mapping every taxonomy image to its contact sheet.
-    index_path = OUTPUT_DIR / "contact_sheet_index.csv"
+    index_path = OUTPUT_DIR / f"contact_sheet_index{suffix}.csv"
 
     with index_path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(
@@ -320,7 +333,7 @@ def main():
         writer.writerows(index_rows)
 
     # Save missing-image report.
-    missing_path = OUTPUT_DIR / "missing_images.csv"
+    missing_path = OUTPUT_DIR / f"missing_images{suffix}.csv"
 
     with missing_path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(
@@ -342,7 +355,7 @@ def main():
     print(f"Contact sheets generated: {generated_sheets}")
     print(f"Images successfully included: {processed_images}")
     print(f"Missing images: {len(missing_rows)}")
-    print(f"Unassigned images excluded: {unassigned_count}")
+    print(f"Images excluded: {unassigned_count}")
     print(f"\nOutput directory:\n{OUTPUT_DIR}")
     print(f"\nImage index:\n{index_path}")
     print(f"Missing-image report:\n{missing_path}")
