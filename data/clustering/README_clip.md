@@ -172,9 +172,9 @@ is an indication rather than a strict comparison.
 
 Contact sheets with 30 random images per cluster (seed 42) were generated with
 `visualization/generate_sample_contact_sheets_clip.py`. Based on these sheets,
-the clusters were described as follows (also stored as
-`cluster_descriptions.csv`). Descriptions are based on samples, not on every
-image in a cluster.
+the clusters were described as follows. Descriptions are based on samples, not
+on every image in a cluster. `cluster_descriptions.csv` describes the 13
+taxonomy categories and lists the clusters each one includes.
 
 | Cluster | Images | Description |
 |---|---|---|
@@ -238,7 +238,9 @@ Observations:
 - `experiment_config.json`
 - `clustering_evaluation_metrics.csv`, `evaluation_category_cluster_table.csv`
 - `resnet_vs_clip_metrics.csv`
-- `cluster_descriptions.csv`
+- `cluster_descriptions.csv`: one row per taxonomy category with its primary
+  category, included clusters, description, image count and dominant detector
+  category
 - `contact_sheets_sample/`: one sheet per cluster plus `noise.jpg`
 - `final_visual_taxonomy.csv`: taxonomy per image (`original_cluster`,
   `primary_visual_category`, `visual_category`, ...)
