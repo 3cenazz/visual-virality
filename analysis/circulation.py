@@ -37,37 +37,119 @@ def _issue_key(df, issue_col=None, publisher_col="lccn", date_col="publication_d
         "Provide issue_col, or both publisher_col and date_col to construct issue IDs."
     )
 
+def _compute_expanding_circulation(
+    metadata,
+    measure_col,
+    count_col,
+    circulation_col,
+    image_id_col="image_id",
+    date_col="publication_date",
+):
+    """
+    Calculate expanding-window circulation for each image appearance.
+
+    For an appearance at date t, only appearances satisfying
+
+        publication_date <= t
+
+    are included.
+
+    The window expands from the beginning of the dataset to date t.
+
+    The mean circulation denominator is calculated across all unique
+    image IDs observed up to and including t.
+
+    Returns one row per original appearance.
+    """
+    df = metadata.copy()
+
+    required = [image_id_col, date_col, measure_col]
+    missing = [col for col in required if col not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}")
+
+    df[date_col] = pd.to_datetime(df[date_col], errors="coerce")
+
+    valid = df.dropna(subset=[image_id_col, date_col]).copy()
+
+    snapshots = []
+
+    for reference_date, current_appearances in valid.groupby(date_col):
+        # Expanding window: all appearances from the start of the dataset until current date (inclusive)
+        window = valid[valid[date_col] <= reference_date]
+
+        counts = (
+            window.groupby(image_id_col)[measure_col]
+            .nunique()
+            .rename(count_col)
+        )
+
+        # Mean across all unique image IDs observed up to this date.
+        mean_count = counts.mean()
+        snapshot = counts.reset_index()
+        snapshot[circulation_col] = np.log(snapshot[count_col] / mean_count)
+        snapshot["mean_circulation_count"] = mean_count
+        snapshot["window_start"] = valid[date_col].min()
+        snapshot["window_end"] = reference_date
+
+        # Only retain images appearing on the current reference date.
+        current_ids = current_appearances[image_id_col].drop_duplicates()
+
+        snapshot = snapshot[snapshot[image_id_col].isin(current_ids)]
+        snapshot[date_col] = reference_date
+        snapshots.append(snapshot)
+
+    if snapshots:
+        expanding_scores = pd.concat(snapshots, ignore_index=True)
+    else:
+        expanding_scores = pd.DataFrame(
+            columns=[
+                image_id_col,
+                date_col,
+                count_col,
+                circulation_col,
+                "mean_circulation_count",
+                "window_start",
+                "window_end",
+            ]
+        )
+
+    # Merge scores back onto the original appearance-level metadata.
+    output = df.merge(
+        expanding_scores,
+        on=[image_id_col, date_col],
+        how="left",
+        validate="many_to_one",
+    )
+
+    return output
+
 
 def compute_publisher_circulation(
     metadata,
     image_id_col="image_id",
     publisher_col="lccn",
+    date_col="publication_date",
 ):
     """
-    Count distinct publishers for each repeated image ID.
-    Prefer LCCN as a stable publisher identifier; fallback to publisher name.
+    Count distinct publishers containing each image up to each appearance date.
     """
     df = metadata.copy()
-    if image_id_col not in df:
-        raise ValueError(f"Missing {image_id_col}")
-    if publisher_col not in df:
-        if "publisher" in df:
+
+    if publisher_col not in df.columns:
+        if "publisher" in df.columns:
             publisher_col = "publisher"
         else:
             raise ValueError("Need lccn or publisher column.")
 
-    valid = df.dropna(subset=[image_id_col, publisher_col]).copy()
-    counts = (
-        valid.groupby(image_id_col)[publisher_col]
-        .nunique()
-        .rename("publisher_count")
-        .reset_index()
+    return _compute_expanding_circulation(
+        metadata=df,
+        measure_col=publisher_col,
+        count_col="publisher_count",
+        circulation_col="publisher_circulation",
+        image_id_col=image_id_col,
+        date_col=date_col,
     )
-    mean_count = counts["publisher_count"].mean()
-    counts["publisher_circulation"] = np.log(
-        counts["publisher_count"] / mean_count
-    )
-    return counts
 
 
 def compute_temporal_circulation(
@@ -77,30 +159,28 @@ def compute_temporal_circulation(
     frequency="W",
 ):
     """
-    Count distinct time buckets containing each image.
-    frequency examples: 'D' (day), 'W' (week), 'M' (month).
+    Count distinct time buckets containing each image up to each appearance date.
+    frequency examples: 'D' (day), 'W' (week), 'M' (month)
     """
     df = metadata.copy()
-    if image_id_col not in df:
-        raise ValueError(f"Missing {image_id_col}")
-    if date_col not in df:
+
+    if date_col not in df.columns:
         raise ValueError(f"Missing {date_col}")
 
     df[date_col] = pd.to_datetime(df[date_col], errors="coerce")
-    df = df.dropna(subset=[image_id_col, date_col]).copy()
-    df["time_bucket"] = df[date_col].dt.to_period(frequency).astype(str)
 
-    counts = (
-        df.groupby(image_id_col)["time_bucket"]
-        .nunique()
-        .rename("time_bucket_count")
-        .reset_index()
+    df["time_bucket"] = (
+        df[date_col].dt.to_period(frequency).astype(str)
     )
-    mean_count = counts["time_bucket_count"].mean()
-    counts["temporal_circulation"] = np.log(
-        counts["time_bucket_count"] / mean_count
+
+    return _compute_expanding_circulation(
+        metadata=df,
+        measure_col="time_bucket",
+        count_col="time_bucket_count",
+        circulation_col="temporal_circulation",
+        image_id_col=image_id_col,
+        date_col=date_col,
     )
-    return counts
 
 
 def compute_issue_circulation(
@@ -111,24 +191,28 @@ def compute_issue_circulation(
     date_col="publication_date",
 ):
     """
-    Count distinct source issues containing each image. This is closest to
-    the screenshot's 'distinct issues containing image h' definition.
+    Proxy for publication: distinct publisher + publication date
+    i.e. per publisher per date
+    Count distinct newspaper issues containing each image up to each appearance date.
     """
     df = metadata.copy()
-    if image_id_col not in df:
+
+    if image_id_col not in df.columns:
         raise ValueError(f"Missing {image_id_col}")
+
     df["_issue_key"] = _issue_key(
-        df, issue_col=issue_col,
+        df,
+        issue_col=issue_col,
         publisher_col=publisher_col,
         date_col=date_col,
     )
-    counts = (
-        df.dropna(subset=[image_id_col])
-        .groupby(image_id_col)["_issue_key"]
-        .nunique()
-        .rename("issue_count")
-        .reset_index()
+
+    return _compute_expanding_circulation(
+        metadata=df,
+        measure_col="_issue_key",
+        count_col="issue_count",
+        circulation_col="issue_circulation",
+        image_id_col=image_id_col,
+        date_col=date_col,
     )
-    mean_count = counts["issue_count"].mean()
-    counts["issue_circulation"] = np.log(counts["issue_count"] / mean_count)
-    return counts
+

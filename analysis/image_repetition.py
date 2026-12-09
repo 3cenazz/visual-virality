@@ -18,6 +18,7 @@ from PIL import Image, ImageOps
 from sklearn.preprocessing import normalize
 from sklearn.neighbors import NearestNeighbors
 from tqdm.auto import tqdm
+import time
 
 
 def _load_standardized_pixels(path, size=(224, 224)):
@@ -26,6 +27,23 @@ def _load_standardized_pixels(path, size=(224, 224)):
         im = ImageOps.exif_transpose(im).convert("RGB")
         im = ImageOps.pad(im, size, method=Image.Resampling.LANCZOS, color=(255, 255, 255))
         return np.asarray(im, dtype=np.uint8)
+
+def _load_standardized_pixels_retry(path, size=(224,224), max_retries=3):
+    for attempt in range(1, max_retries+1):
+        try:
+            return _load_standardized_pixels(path, size)
+        except(TimeoutError, OSError) as e:
+            if attempt == max_retries:
+                raise RuntimeError(
+                    f"Could not load image after {max_retries} attempts: "
+                    f"{path}\nOriginal error: {e}"
+                ) from e
+            wait = 2 ** attempt
+            tqdm.write(
+                f"Image read failed (attempt {attempt}/{max_retries}). "
+                f"Retrying in {wait}s: {path}"
+            )
+            time.sleep(wait)
 
 
 def pixel_similarity(image_a, image_b, size=(224, 224)):
@@ -97,7 +115,8 @@ def identify_repeated_images_pixel(
     ):
         if not Path(path).is_file():
             raise FileNotFoundError(path)
-        pixels.append(_load_standardized_pixels(path, size).astype(np.int16))
+        image = _load_standardized_pixels_retry(path, size=size, max_retries=3)
+        pixels.append(image.astype(np.int16))
 
     uf = _UnionFind(len(df))
     matched_pairs = []
