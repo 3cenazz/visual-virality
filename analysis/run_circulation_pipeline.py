@@ -46,11 +46,13 @@ python -m analysis.run_circulation_pipeline \
     --surprisal-level category
     --surprisal-cols kde_knn10_7d kde_knn10_30d softmax_knn10_7d softmax_knn10_30d
 
+    
+FINALISED PIPELINE USED
 python -m analysis.run_circulation_pipeline \
-    --rep pixel \
+    --rep embed \
     --circ issue \
     --circreg \
-    --surprisal-level category \
+    --surprisal-level publisher
 
 CLIP Visual Categories:
 1. Crossword and Word Puzzles
@@ -407,7 +409,7 @@ def run_repetition(args):
             selected,
             selected_embeddings,
             threshold=args.embedding_threshold,
-            candidate_neighbors=args.candidate_neighbors,
+            candidate_neighbours=args.candidate_neighbours,
         )
 
         id_col = "embedding_image_id"
@@ -652,11 +654,26 @@ def build_parser():
         nargs="+",
         default=[
             "kde_full_3d",
+            "kde_knn10_3d",
+            "kde_knn1_3d",
+
             "kde_full_7d",
+            "kde_knn10_7d",
+            "kde_knn1_7d",
+
             "kde_full_30d",
+            "kde_knn10_30d",
+            "kde_knn1_30d",
+
             "softmax_full_3d",
+            "softmax_knn10_3d",
+
             "softmax_full_7d",
+            "softmax_knn10_7d",
+
             "softmax_full_30d",
+            "softmax_knn10_30d",
+
             ],
     )
     parser.add_argument(
