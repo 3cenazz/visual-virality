@@ -87,7 +87,11 @@ from analysis.config import (
 )
 from analysis.image_repetition import identify_repeated_images_pixel, identify_repeated_images_embeddings
 from analysis.circulation import compute_issue_circulation, compute_publisher_circulation, compute_temporal_circulation
-from analysis.circulation_reg import correlation_and_regression
+from analysis.circulation_reg import (
+    correlation_and_regression,
+    add_control_features,
+    DEFAULT_EXCLUDED_CATEGORIES,
+)
 
 # Paths =================================================
 
@@ -524,6 +528,8 @@ def run_regression(
         print(f"Loading surprisal data from: {surprisal_path}")
         appearance_data = pd.read_csv(surprisal_path)
 
+    appearance_data = add_control_features(appearance_data)
+
     merged, correlations, models = correlation_and_regression(
         metadata=appearance_data,
         circulation_table=circulation,
@@ -532,6 +538,10 @@ def run_regression(
         surprisal_cols=tuple(args.surprisal_cols),
         control_cols=tuple(args.control_cols),
         aggregation=args.regression_aggregation,
+        exclude_categories=tuple(args.exclude_categories) + (
+            DEFAULT_EXCLUDED_CATEGORIES
+            if args.exclude_recurring_formats else ()
+        ),
     )
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True,)
@@ -652,7 +662,35 @@ def build_parser():
     parser.add_argument(
         "--control-cols",
         nargs="*",
+        default=[
+            "visual_category",
+            "log_area",
+            "front_page",
+            "y_position",
+            "publisher_grouped",
+            "month",
+        ],
+        help=(
+            "Control variables taken from each image's first appearance. "
+            "Pass the flag with no values to run without controls."
+        ),
+    )
+    parser.add_argument(
+        "--exclude-categories",
+        nargs="*",
         default=[],
+        help=(
+            "visual_category values left out of the regression; all are kept "
+            "by default. Use --exclude-recurring-formats for the usual set."
+        ),
+    )
+    parser.add_argument(
+        "--exclude-recurring-formats",
+        action="store_true",
+        help=(
+            "Leave out the recurring layout categories: "
+            + ", ".join(DEFAULT_EXCLUDED_CATEGORIES)
+        ),
     )
     parser.add_argument(
         "--regression-aggregation",

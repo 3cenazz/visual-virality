@@ -13,6 +13,79 @@ import statsmodels.api as sm
 from scipy.stats import pearsonr
 
 
+# Recurring layout elements (puzzles, mastheads, strips) repeat by design,
+# not because they spread; they are left out of the regression by default.
+DEFAULT_EXCLUDED_CATEGORIES = (
+    "Crossword and Word Puzzles",
+    "Headers, Banners and Maps",
+    "Comic Strips and Comic Pages",
+)
+
+
+def add_control_features(df, min_publisher_images=30, page_height_quantile=0.95):
+    """
+    Derive appearance-level control variables for the regression:
+
+    - log_area: log of the crop's bounding-box area in pixels (prominence)
+    - front_page: 1 if the image appears on page 1
+    - y_position: vertical centre of the crop relative to the page height,
+      0 = top, 1 = bottom. Page scans are not stored, so the page height is
+      estimated per publisher: the lowest crop edge on each page, taken at
+      page_height_quantile across that publisher's pages.
+    - month: publication month, as a categorical label
+    - publisher_grouped: publisher, with those under min_publisher_images
+      merged into "Other" (single-image dummies break HC3 standard errors)
+    """
+    out = df.copy()
+    area = (out["x2"] - out["x1"]) * (out["y2"] - out["y1"])
+    out["log_area"] = np.log(area.where(area > 0))
+    out["front_page"] = (out["page_number"] == 1).astype(int)
+
+    page_bottom = out.groupby(["publisher", "source_filename"])["y2"].max()
+    page_height = page_bottom.groupby(level="publisher").quantile(
+        page_height_quantile
+    )
+    y_centre = (out["y1"] + out["y2"]) / 2
+    out["y_position"] = (
+        y_centre / out["publisher"].map(page_height)
+    ).clip(0, 1)
+
+    dates = pd.to_datetime(out["publication_date"], errors="coerce")
+    out["month"] = dates.dt.strftime("%m")
+    counts = out["publisher"].value_counts()
+    small = counts[counts < min_publisher_images].index
+    out["publisher_grouped"] = out["publisher"].where(
+        ~out["publisher"].isin(small), "Other"
+    )
+    return out
+
+
+def _exclude_images_by_category(
+    appearance, exclude_categories, category_col, image_id_col, date_col
+):
+    """
+    Drop every appearance of images whose first appearance falls in one of
+    exclude_categories, so all appearances of an image leave together.
+    """
+    if category_col not in appearance:
+        raise ValueError(f"Missing metadata column: {category_col}")
+    first = (
+        appearance.assign(
+            _date=pd.to_datetime(appearance[date_col], errors="coerce")
+        )
+        .sort_values("_date")
+        .drop_duplicates(image_id_col, keep="first")
+    )
+    excluded_ids = first.loc[
+        first[category_col].isin(exclude_categories), image_id_col
+    ]
+    print(
+        f"Excluded {len(excluded_ids):,} images in categories: "
+        f"{', '.join(exclude_categories)}"
+    )
+    return appearance[~appearance[image_id_col].isin(excluded_ids)]
+
+
 def correlation_and_regression(
     metadata,
     circulation_table,
@@ -29,6 +102,8 @@ def correlation_and_regression(
     control_cols=(),
     aggregation="first",
     date_col="publication_date",
+    exclude_categories=(),
+    category_col="visual_category",
 ):
     if aggregation not in {"first", "mean"}:
         raise ValueError("aggregation must be 'first' or 'mean'")
@@ -46,6 +121,12 @@ def correlation_and_regression(
         raise ValueError(f"Missing metadata columns: {missing}")
 
     appearance = metadata.copy()
+
+    if exclude_categories:
+        appearance = _exclude_images_by_category(
+            appearance, exclude_categories, category_col, image_id_col, date_col
+        )
+
     if aggregation == "first":
         appearance[date_col] = pd.to_datetime(
             appearance[date_col], errors="coerce"
